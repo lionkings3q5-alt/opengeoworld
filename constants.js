@@ -1,49 +1,48 @@
-const IDLE = {
-    name: "IDLE",
+export const RENDER_MODES = {
 
-    loop: true,
+    TOON   : 'toon',
+
+    FUTURE : 'future',
+
+    FIRE   : "fire",
+
+    GLITCH : 'glitch',
+
+    GHOST  : 'ghost',
+
+    SELECT : 'select',
+
+    ERROR  : 'error'
+}
+
+export var DEFAULT_PIPELINE_OPTIONS = {
+    visibleOnDiffuse: true,
+
+    visibleOnOcclusion: true,
+
+    visibleOnMirror: true,
+
+    mirrorMaterial: null,
+
+    occlusionMaterial: null,
+
+    // ==> lighting part
+
+    lightingMaterial: null,
+
+    lightingMirrorMaterial: null,
+
+    lightingOcclusionMaterial: null,
+
+    overrideOcclusionMaterial: null,
+
+    raycastLineWidth : 5
 };
 
-const RUN = {
-    name: "RUN",
+export var DEFAULT_STATE = {
+    mirror: false,
 
-    loop: true,
+    lighting: false,
+
+    occlusion: false,
 };
-
-const WALK = {
-    name: "WALK",
-
-    timeScale: 1,
-
-    loop: true,
-};
-
-const JUMP = {
-    name: "JUMP",
-
-    timeScale: 0.5,
-
-    loop: true,
-
-    resetOnFloor: true,
-
-    fadeRatio: 0.8,
-};
-
-const FLY = {
-    name: "FLY",
-
-    loop: true,
-};
-
-const SITTING = {
-    name: "SITTING",
-
-    timeScale: 1,
-
-    loop: true,
-
-    sync: false,
-};
-
-export { IDLE, RUN, WALK, JUMP, FLY, SITTING };

@@ -1,68 +1,60 @@
 import {
+    PlaneGeometry,
+    BufferAttribute,
+    InstancedBufferAttribute,
+    InstancedBufferGeometry,
+} from "three";
 
-	BufferGeometry,
+const MAX_INSTANCED_COUNT = 400;
 
-	BufferAttribute
+export default class GeometryInstancer extends InstancedBufferGeometry {
+    constructor() {
+        super();
 
-} from 'three'
+        this.maxInstancedCount = MAX_INSTANCED_COUNT;
 
-export default class Geometry extends BufferGeometry {
+        let geometry = new PlaneGeometry(0.01, 2.5, 1, 1);
 
-  constructor() {
+        geometry.needsUpdate = true;
 
-    super();
-
-    const size = 1;
-
-    const vertices = [
-      // left wing
-      0, 0, - size,
-      - size, 0, 0,
-      0, 0, size,
-      // right wing
-      0, 0, size,
-      size, 0, 0,
-      0, 0, - size
-    ];
-
-    const uvs = [
-
-      0.504255, 0.028216,
-
-      0.985024, 0.508985,
-
-      0.504255, 0.989754,
-
-      0.503497, 0.990385,
-
-      0.022727, 0.509615,
-
-      0.503497, 0.028846,
-
-    ]
-
-    const vertexAnimation = [
-
-      0, 1, 0,
-
-      0, 1, 0
-
-    ];
-
-    this.setAttribute('position', new BufferAttribute(new Float32Array(vertices), 3));
-    // this.setAttribute('vertexAnimation', new BufferAttribute(new Float32Array(vertexAnimation), 1));
-    this.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2));
-
-    this.customAttributes = [
-
-        {
-            name: 'vertexAnimation',
-            content: new BufferAttribute(new Int16Array(vertexAnimation), 1)
+        if (geometry.index) {
+            this.setIndex(new BufferAttribute(geometry.index.array, 1));
         }
-    ]
-    // this.addInstancedAttribute('offset', 4)
-    // this.addInstancedAttribute('target', 3)
 
-  }
+        if (geometry.attributes.position) {
+            this.setAttribute(
+                "position",
+                new BufferAttribute(geometry.attributes.position.array, 3),
+            );
+        }
 
+        if (geometry.attributes.uv) {
+            this.setAttribute(
+                "uv",
+                new BufferAttribute(geometry.attributes.uv.array, 2),
+            );
+        }
+
+        let i = 0;
+
+        let offsets = [];
+
+        let range = 30;
+
+        while (i < MAX_INSTANCED_COUNT) {
+            offsets.push(Math.random(), range * Math.random(), Math.random());
+
+            i++;
+        }
+
+        this.setAttribute(
+            "offset",
+            new InstancedBufferAttribute(
+                new Float32Array(offsets),
+                3,
+                false,
+                1,
+            ),
+        );
+    }
 }

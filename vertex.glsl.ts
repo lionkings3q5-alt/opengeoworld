@@ -1,103 +1,61 @@
 export default `
-attribute   vec3 icolor;
+attribute vec3 offset;
 
-attribute   vec3 offset;
+attribute vec3 scale;
 
-attribute   vec3 scale;
+attribute float aOpacity;
 
-attribute   vec4 rotation;
+attribute float aspectRatioDisplay;
 
-attribute   float aOpacity;
+varying vec2 vUv;
 
-varying     vec2 vUv;
+attribute vec4 atlas;
 
-varying     vec3 vNormal;
+attribute vec3 icolor;
 
-varying     vec3 vEye;
+varying vec3 vColor;
 
-varying     float vOpacity;
+
+varying vec3 vEye;
+
+varying float vOpacity;
 
 #include <fog_pars_vertex>
 
-#define INSTANCE
+vec3 billboard(vec3 v, mat4 view, vec3 center, float size, vec3 off) {
 
 
+	vec3 lookat = (cameraPosition + (vec3(view[0][2], view[1][2], view[2][2])) * 3000.0);
 
-vec3 applyQuat( vec4 q, vec3 v ){
-
-    return v + 2.0 * cross( q.xyz, cross( q.xyz, v ) + q.w * v );
-}
- 
-
-mat3 rotateY(float rad) {
-    float c = cos(rad);
-    float s = sin(rad);
-    return mat3(
-        c, 0.0, -s,
-        0.0, 1.0, 0.0,
-        s, 0.0, c
-    );
-}
-
-vec3 getPosition(){
-
-    #ifndef INSTANCE
-
-       return position;
-
-    #endif
-
-    vec4 quat = rotation;
-
-    vec3 pos = position;
-
-    #ifdef ROTATING
-
-        pos = rotateY(timer)  * pos;
-
-    #endif
-
-    return applyQuat ( quat, ( pos * scale )) + offset;
-
-}
-
-
-vec3 getNormal(){
-
-    #ifndef INSTANCE
-
-       return normal;
-
-    #endif
-
-    vec4 quat = rotation;
-
-    vec3 pos = normal;
-
-    #ifdef ROTATING
-
-        pos = rotateY(timer)  * pos;
-
-    #endif
-
-    return applyQuat ( quat, ( pos * scale ));
-
+    vec3 look = normalize(lookat - center);
+    // vec3 look = normalize(cameraPosition - center);
+    vec3 cameraUp = vec3(view[0][1], view[1][1], view[2][1]);
+    vec3 billboardRight = cross(cameraUp, look);
+    vec3 billboardUp = cross(look, billboardRight);
+    vec3 pos = off + billboardRight * v.x * size + billboardUp * v.y * size;
+    return pos;
 }
 
 
 void main(){
 
+    vColor = icolor;
+
     vOpacity = aOpacity;
 
-    vUv = uv;
+    vUv   = atlas.xy + atlas.zw * uv;
+    
+    vUv.y = 1.0 - vUv.y;
+    
+    vec3 position = position;
 
-    vec3 normal = getNormal();
+    position.x *= aspectRatioDisplay;
 
-    vNormal =  normalize(normalMatrix * normal);
+    position.y *= -1.0;
 
-    vec3 transformed = getPosition();
+    vec3 transformed =   billboard( vec3(  position.xy, 0.0) , viewMatrix, offset, scale.x, offset.xyz );
 
-    vec4 mvPosition = modelViewMatrix * vec4( transformed, 1.0);
+    vec4 mvPosition = modelViewMatrix * vec4( transformed, 1.0 );
 
     gl_Position = projectionMatrix * mvPosition;
 

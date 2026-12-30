@@ -1,372 +1,272 @@
+// @ts-check
+
 import {
-
     Object3D,
+    MeshLambertMaterial,
+    MeshBasicMaterial,
+    PlaneGeometry,
+    BufferGeometry,
+    DoubleSide,
+    Mesh,
+    Vector2,
+} from "three";
 
-    Vector3,
+import PipeLineMesh from "../../pipeline/pipeline-mesh";
 
-    Sphere
+import { DisposePipelinesMeshes } from "../../utils/dispose";
 
-} from 'three'
+export default class VideoWrapper extends Object3D {
+    constructor(textures = {}, videoData = {}, data = {}) {
+        super();
 
-import InstancedTextData from '../bmfont/instanced'
+        this._opacity = data.opacity || 1;
 
-import { getFrame } from '../../utils/frame-counter'
+        this.currentInstanceContent = textures.content;
 
+        this.baseGeometry = new PlaneGeometry(1, 1);
 
+        this.curvedGeometry = null;
 
-export default class FontMeshWrapper {
+        this.mesh = new PipeLineMesh(
+            this.baseGeometry,
+            new MeshBasicMaterial({
+                side: 2,
+                map: textures.previewTexture,
+                polygonOffset: true,
+                polygonOffsetFactor: -2.0,
+                polygonOffsetUnits: -8.0,
+                transparent: true,
+            }),
+            {
+                lightingMaterial: new MeshLambertMaterial({
+                    name: "VIDEO_LIGHTING_MATERIAL",
+                    side: 2,
+                    map: textures.previewTexture,
+                    transparent: true,
+                }),
+                occlusionMaterial: new MeshBasicMaterial({
+                    name: "VIDEO_OCCLUSION_MATERIAL",
+                    side: 2,
+                    color: 0x000000,
+                }),
+            }
+        );
 
-    constructor( mesh, args ){
+        if (data.displayMode == "curved") {
+            this.updateDisplayMode(data);
+        }
 
-        // super()
+        // set ratio to the preview first
 
-        this.sphere = new Sphere()
+        this.scale.set(textures.previewTexture.ratio, 1, 1);
 
-        this.args = args
+        this.mesh.receiveShadow = true;
 
-        this.mesh = mesh
+        this.mesh.castShadow = true;
 
-        this.name = 'instance_font_wrapper'
+        this.textures = textures;
 
-        this.wrappers = []
+        this.videoData = videoData;
 
-        this._opacity = 1
+        if (data.opacity) {
+            this.opacity = data.opacity;
+        }
 
-        this._position = new Vector3()
+        this._isPlaying = false;
 
-        this._visible = true
+        this.isPreview = true;
 
-        this._scale = 1
+        if (videoData.video) {
+            this.scaleRatio =
+                videoData.video.videoWidth / videoData.video.videoHeight;
 
-        this._size = {
-            center: new Vector3(),
-            x: {
-                min: 0,
-                max: 0
-            },
-            y: {
-                min: 0,
-                max: 0
-            
+            this.scale.set(this.scaleRatio, 1, 1);
+        } else {
+            this.scaleRatio = 1;
+        }
+
+        this.add(this.mesh);
+    }
+
+    play() {
+        //
+        if (this.videoData.video == null) return;
+
+        if (this._isPlaying == false) {
+            //
+            this.videoData.video.play().catch(() => {});
+
+            this.mesh.diffuseMaterials.material.map =
+                this.videoData.videoTexture;
+
+            this.mesh.lightingMaterials.material.map =
+                this.videoData.videoTexture;
+
+            this._isPlaying = true;
+
+            this.isPreview = false;
+        }
+    }
+
+    pause() {
+        //
+        if (this.videoData.video == null) return;
+
+        if (this._isPlaying == true) {
+            this.videoData.video.pause();
+
+            this._isPlaying = false;
+        }
+    }
+
+    updateDisplayMode(data) {
+        if (data.displayMode == "curved" && data.curvedAngle != 0) {
+            if (this.curvedGeometry == null) {
+                this.curvedGeometry = new PlaneGeometry(1, 1, 30, 1);
+            }
+
+            this.mesh.geometry = this.curvedGeometry;
+
+            this.planeCurve(this.curvedGeometry, data.curvedAngle);
+        } else {
+            this.mesh.geometry = this.baseGeometry;
+        }
+    }
+
+    planeCurve(g, z) {
+        let p = g.parameters;
+        let hw = p.width * 0.5;
+
+        let a = new Vector2(-hw, 0);
+        let b = new Vector2(0, z);
+        let c = new Vector2(hw, 0);
+
+        let ab = new Vector2().subVectors(a, b);
+        let bc = new Vector2().subVectors(b, c);
+        let ac = new Vector2().subVectors(a, c);
+
+        let r =
+            (ab.length() * bc.length() * ac.length()) /
+            (2 * Math.abs(ab.cross(ac)));
+
+        if (r == Infinity || isNaN(r)) {
+            r = 0;
+        }
+
+        let center = new Vector2(0, z - r);
+        let baseV = new Vector2().subVectors(a, center);
+        let baseAngle = baseV.angle() - Math.PI * 0.5;
+        let arc = baseAngle * 2;
+
+        let uv = g.attributes.uv;
+        let pos = g.attributes.position;
+        let mainV = new Vector2();
+        for (let i = 0; i < uv.count; i++) {
+            let uvRatio = 1 - uv.getX(i);
+            let y = pos.getY(i);
+            mainV.copy(c).rotateAround(center, arc * uvRatio);
+            pos.setXYZ(i, mainV.x, y, -mainV.y);
+        }
+
+        pos.needsUpdate = true;
+    }
+
+    stop() {
+        //
+        if (this.videoData.video == null) return;
+
+        if (this._isPlaying || this.isPreview == false) {
+            this.videoData.video.pause();
+
+            this.mesh.diffuseMaterials.material.map =
+                this.textures.previewTexture;
+
+            this.mesh.lightingMaterials.material.map =
+                this.textures.previewTexture;
+
+            // this.scale.set(this.textures.previewTexture.ratio, 1, 1);
+
+            this.isPreview = true;
+
+            this._isPlaying = false;
+        }
+    }
+
+    set opacity(value) {
+        this._opacity = value;
+
+        this.mesh.material.opacity = value;
+
+        this.mesh.diffuseMaterials.material.opacity = value;
+
+        this.mesh.lightingMaterials.material.opacity = value;
+    }
+
+    get opacity() {
+        return this._opacity;
+    }
+
+    buildCollisionMesh() {
+        const geometry = new BufferGeometry();
+
+        geometry.setAttribute(
+            "position",
+            this.baseGeometry.getAttribute("position")
+        );
+
+        geometry.setAttribute("uv", this.baseGeometry.getAttribute("uv"));
+
+        geometry.setIndex(this.baseGeometry.getIndex());
+
+        const material = new MeshBasicMaterial({
+            color: 0xffffff,
+            wireframe: true,
+            side: DoubleSide,
+        });
+        const mesh = new Mesh(geometry, material);
+
+        mesh.scale.copy(this.scale);
+
+        mesh.visible = false;
+
+        return mesh;
+    }
+
+    dispose() {
+        this.stop();
+
+        if (this.textures.previewTexture != null) {
+            const index = this.currentInstanceContent.indexOf(this);
+
+            if (index > -1) {
+                this.currentInstanceContent.splice(index, 1);
+            }
+
+            if (this.currentInstanceContent.length == 0) {
+                this.textures.previewTexture.dispose();
             }
         }
-        
-        this.frame = getFrame() 
 
-        this.frustumTested = false
+        this.textures.previewTexture.dispose();
 
-        // debugger;
+        // debugger
 
-        this.update( args )
-
-    }
-
-
-    update( args ){
-
-        if( typeof args === 'string') {
-
-            args = Object.assign({}, this.args, { text: args })
-        }
-        else {
-
-            args = Object.assign({}, this.args)
+        if (this.videoData.videoTexture != null) {
+            //
+            this.videoData.videoTexture.dispose();
         }
 
-        if(args.text == null ) {
-
-            return;
+        if (this.videoData.video != null) {
+            //
+            this.videoData.video = null;
         }
 
+        if (this.mesh) {
+            DisposePipelinesMeshes(this.mesh, true);
 
-        let textData = new InstancedTextData( args )
-    
+            this.mesh.dispose();
 
-        this.data = textData
-
-        this.dispose()
-
-        let i = 0
-
-        let size = {
-
-            w: 0,
-            h: 0
+            this.mesh = null;
         }
-
-        let minX = Infinity;
-        let maxX = -Infinity;
-        let minY = Infinity;
-        let maxY = -Infinity;
-
-        // debugger;
-
-        while(i < this.data.sizes.length ) {
-
-
-            const sizes = this.data.sizes[i]
-
-            const uvs = this.data.uvs[i]
-
-            const wrapper =  this.mesh.add({customFrustumTest: this.customFrustumTest.bind(this)})
-          
-            wrapper.font_uv     = uvs
-            wrapper.char_offset = [sizes.offset.x, sizes.offset.y, 0]
-            wrapper.char_scale  = [sizes.size.x, sizes.size.y, 0]
-            wrapper.color       = args.color
-            wrapper.scale       = args.scale
-            
-            this.wrappers.push( wrapper )
-
-            minX = Math.min(minX, sizes.offset.x - sizes.size.x);
-            maxX = Math.max(maxX, sizes.offset.x + sizes.size.x);
-            minY = Math.min(minY, sizes.offset.y - sizes.size.y);
-            maxY = Math.max(maxY, sizes.offset.y + sizes.size.y)
-
-           
-            i++
-        }
-
-        const center = new Vector3( (minX + maxX) / 2, (minY + maxY) / 2, 0 )
-
-      
-        this.size = {
-
-            center: center,
-
-            x: {
-                min: minX,
-                max: maxX
-            },
-            y: {
-                min: minY,
-                max: maxY
-            },
-            width: maxX - minX,
-            height: maxY - minY
-        }
-
-       
-    }
-
-    customFrustumTest( frustum ){
-
-        if( this.frame != getFrame() ){
-            
-            try {
-
-                if( this.source ){
-
-                    this.sphere.radius = Math.max( this.size.width, this.size.height ) * ( Math.max(this.source.scale.x, this.source.scale.y, this.source.scale.z))
-                
-                    this.sphere.center.copy( this.source.position )
-
-
-                }
-
-                else {
-
-                    this.sphere.radius = Math.max(this.size.width, this.size.height)
-
-                    this.sphere.center.copy( this.position )
-
-                }
-                
-                this.frustumTested = frustum.intersectsSphere( this.sphere )
-
-                this.frame = getFrame() 
-            }
-            
-            catch(e){
-
-
-                console.log( this.source)
-
-                debugger;
-            }
-        }
-       
-        return this.frustumTested
-    }
-
-    updateStyle(opts = {}) {
-        // if (opts.color && !this.arrayIsEqual(this.color, opts.color)) {
-        //     this.color = opts.color;
-        // }
-
-        // if (opts.scale && this.geometry._opt.scale != opts.scale) {
-        //     this.geometry._opt.scale = opts.scale;
-
-        //     // this.originalScale 	  = opts.scale
-
-        //     this.options.scale = opts.scale;
-
-        //     this.options.invScale =
-        //         1 / (this.options.scale * GLOBAL_TEXT_SCALE);
-        // }
-
-        // if (opts.width && this.geometry.layout.width != opts.width) {
-        //     this.options.width = opts.width;
-
-        //     this.geometry._opt.width = opts.width;
-        // }
-
-        // if (opts.align && this.geometry._opt.align != opts.align) {
-        //     this.options.align = opts.align;
-
-        //     this.geometry._opt.align = opts.align;
-        // }
-
-        // if (
-        //     opts.lineHeight &&
-        //     this.geometry._opt.lineHeight != opts.lineHeight
-        // ) {
-        //     this.options.lineHeight = opts.lineHeight;
-
-        //     this.geometry._opt.lineHeight = opts.lineHeight;
-        // }
-
-        // this.update(this.text);
-    }
-
-    set position( val ){
-
-        this._position.copy( val )
-
-        let i = 0
-
-        while(i < this.wrappers.length ) {
-
-            this.wrappers[i].position = val
-
-            i++
-        }
-    }
-
-    get position(){
-
-        return this._position
-    }
-
-    attachTo(source) {
-
-        this.source = source
-
-        let i = 0
-
-        while(i < this.wrappers.length ) {
-
-            this.wrappers[i].attachTo( source )
-
-            i++
-        }
-    }
-
-    set opacity( val ){
-
-        this._opacity = val
-
-        let i = 0
-
-        while(i < this.wrappers.length){
-                
-            this.wrappers[i].opacity = val
-
-            i++
-        }
-
-    }
-
-    get opacity(){
-
-        return this._opacity
-    }
-
-    set alpha( val ){
-
-       this.opacity = val
-
-    }
-
-    get alpha(){
-
-        return this.opacity
-    }
-
-    set scale( val ){
-
-        this._scale = val
-
-        let i = 0
-
-        while(i < this.wrappers.length){
-
-            this.wrappers[i].scale = val
-
-            i++
-        }
-
-    }
-
-    get scale(){
-
-        return this._scale
-    }
-
-    set color( val ){
-
-        let i = 0
-
-        while(i < this.wrappers.length){
-                
-            this.wrappers[i].color.r = val[0]
-            this.wrappers[i].color.g = val[1]
-            this.wrappers[i].color.b = val[2]
-
-            i++
-        }
-    }
-
-    set visible( val ){
-
-        this._visible = val 
-
-        let i = 0
-
-        while(i < this.wrappers.length ) {
-
-            this.wrappers[i].visible = val
-
-            i++
-        }
-    }
-
-    get visible(){
-
-        return this._visible
-    }
-
-    dispose(){
-            
-        let i = 0
-
-        while(i < this.wrappers.length ) {
-
-            this.mesh.remove(this.wrappers[i])
-
-            i++
-        }
-
-        this.wrappers = []
-    }
-
-    get size(){
-            
-        return this._size
-    }
-
-    set size( val ){
-
-        this._size = val
     }
 }

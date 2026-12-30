@@ -1,155 +1,62 @@
 // @ts-check
 
-import { ShaderMaterial, Vector3, UniformsLib, DoubleSide } from "three";
+import { ShaderMaterial, AdditiveBlending, FrontSide } from "three";
 
-import { DPI, FONT_DISTANCE_RANGE_FIELD, GLOBAL_TEXT_SCALE } from "../constants";
+import VertexShader from "./shaders/vert.glsl.ts";
 
-import VertexShader from "./shader/main.vert.ts";
+import FragmentShader from "./shaders/frag.glsl.ts";
 
-import FragmentShader from "./shader/main.frag.ts";
+import Shared from "../utils/globals/shared";
 
-let defaultOptions = {
-    // light 		: false,
+import { UniformsLib } from "three";
 
-    alpha: 1,
-};
-
-// import addAsDefine from 'utils/addasdefine.js'
-
-export default class MSDFMaterial extends ShaderMaterial {
-    constructor(options = {}) {
-        let nOptions = Object.assign({}, defaultOptions);
-
-        nOptions = Object.assign(nOptions, options);
-
-        
-
+export default class RainMaterial extends ShaderMaterial {
+    constructor(opt) {
         let opts = {
-            name:'MSDFMaterial',
-
-            uniforms: {
-                alpha: { value: nOptions.alpha },
-
-                map: { value: nOptions.map },
-            },
-
             vertexShader: VertexShader,
 
             fragmentShader: FragmentShader,
 
-            side: DoubleSide,
+            uniforms: {
+                timer: Shared.timer,
 
-            extensions: {
-                derivatives: true,
+                invaspect: Shared.invaspect,
+
+                invresolution: Shared.invresolution,
+
+                intensity: {
+                    value: opt.intensity,
+                },
+
+                // fog: Shared.fog
             },
 
-            // https://github.com/Blatko1/awesome-msdf/tree/main/shaders
+            blending: AdditiveBlending,
 
-            defines: {
-                msdfUnit_X:
-                    6 /
-                    nOptions.map.image.width,
+            depthWrite: false,
 
-                msdfUnit_Y:
-                    6 /nOptions.map.image.height ,
+            defines: {},
 
-                alphaTest: 0.001,
-
-                GLOBAL_TEXT_SCALE: GLOBAL_TEXT_SCALE
-            },
+            fog: false,
 
             transparent: true,
 
-            fog: true,
+            side: FrontSide,
         };
 
-
-        if (DPI == 1) {
-            opts.defines["DPI_1"] = 1;
-        }
-
-        if( options.instanced == true ) {
-
-            opts.defines["INSTANCED"] = ''
-        }
-
-        if( options.billboard ) {
-
-            opts.defines["BILLBOARD"] = ''
-        }
-       
         opts.uniforms = Object.assign(opts.uniforms, UniformsLib.fog);
 
-        // @ts-ignore - extensions.derivatives is valid WebGL but not in TS types
-        super(opts)
+        // if( USE_FOG ) {
 
-        this.opts = opts
+        //     opts.uniforms.fogNear      =  UniformsLib[ "fog" ].fogNear
 
-        // @ts-ignore - extensions.derivatives is valid WebGL but not in TS types
-        this.occlusionMaterial = new ShaderMaterial(opts)
+        //     opts.uniforms.fogFar       =  UniformsLib[ "fog" ].fogFar
 
-        // opts.defines['DEPTH'] = ''
-
-
-        // if( options.instanced != true ) {
-
-        //     var optss =  {
-        //         uniforms: {
-        //             alpha: { value: nOptions.alpha },
-    
-        //             map: { value: nOptions.map },
-        //         },
-    
-        //         vertexShader: VertexShader,
-    
-        //         fragmentShader: FragmentShader,
-    
-        //         side: 2,
-    
-        //         extensions: {
-        //             derivatives: true,
-        //         },
-    
-        //         defines: {
-        //             msdfUnit_X:
-        //                 (DPI * FONT_DISTANCE_RANGE_FIELD) /
-        //                 nOptions.map.image.width,
-    
-        //             msdfUnit_Y:
-        //                 (DPI * FONT_DISTANCE_RANGE_FIELD) /
-        //                 nOptions.map.image.height,
-    
-        //             alphaTest: "" + parseFloat(0.001).toFixed(5) + "",
-    
-        //             GLOBAL_TEXT_SCALE: GLOBAL_TEXT_SCALE
-        //         },
-    
-        //         transparent: true,
-                
-    
-        //         fog: false,
-        //     };
-    
-    
-        //     if (DPI == 1) {
-        //         optss.defines["DPI_1"] = 1;
-        //     }
-    
-
-        //     optss.defines['DEPTH'] = ''
-
-        //     this.customDepthMaterial = new ShaderMaterial(optss)
+        //     opts.uniforms.fogColor     =  UniformsLib[ "fog" ].fogColor
 
         // }
+        // addAsDefine(opts, 'fog')
 
-       
-    }
-
-    set alpha(val) {
-        this.uniforms.alpha.value = val;
-    }
-
-    get alpha() {
-        return this.uniforms.alpha.value;
+        super(opts);
     }
 }

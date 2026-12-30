@@ -1,63 +1,194 @@
-// @ts-check
+// import GridMesh from './gridmesh'
 
-import { BoxGeometry, MeshBasicMaterial, Texture, Vector3 } from "three";
+import OctreeSorter from "../rendering/libraries/sorters/octree";
+import { IS_EDIT_MODE } from "../constants";
+import { Plugins } from "../rendering/libraries";
 
-import PlaceHolderMaterial from "./placeholdermaterial";
-import PipelineMesh from "../../pipeline/pipeline-mesh";
-import { Subsystems } from "../../subsystems";
-import { Assets } from "../../resources/assets";
+import DepthMaterial from "./materials/depth-material";
 
-export const defaultPlaceholderSize = [1, 1, 0.1];
+import PipeLineMesh from "../pipeline/pipeline-mesh";
 
-const basicblack = new MeshBasicMaterial({ color: 0x000000 });
+import {
+    Vector3,
+    Matrix4,
+    Euler,
+    MeshBasicMaterial,
+    BoxGeometry,
+    Object3D,
+} from "three";
+import { GrassBatch } from "./grass-batch";
+import InstancedMeshWrapper from "../pipeline/instance-mesh-wrapper";
+import { Component3D } from "../../space/abstract/component-3d";
 
-let _placeholderTexture: Texture | null = null;
-function getPlaceholderTexture(): Texture {
-    if (!_placeholderTexture) {
-        _placeholderTexture = Subsystems.textures?.textureLoader
-            ? Subsystems.textures.textureLoader.load(
-                  Assets.textures["art-placeholder"],
-              )
-            : new Texture();
-    }
-    return _placeholderTexture;
-}
+const temp = new Vector3();
+const tempmatrix = new Matrix4();
+const tempEuler = new Euler();
 
-class PlaceholderFactory {
+const KEY_PROPS = [
+    "color",
+    "uBaseColor",
+    "uTipColor1",
+    "uTipColor2",
+    "uTipColor3",
+    "uTipColor4",
+    "uBaseColor2",
+    "colorRepartition",
+];
+
+export class GrassFactory {
     //
-    create(opts: { id: string; size: number[] }) {
-        return new Placeholder(opts);
-    }
-}
+    batches: Record<string, GrassBatch>;
 
-export class Placeholder extends PipelineMesh {
-    //
-    placeholderId: string;
+    quadGeo: any;
 
-    constructor(opts: { id: string; size: number[] }) {
+    parent: Object3D;
+
+    constructor() {
         //
-        const size = opts.size || defaultPlaceholderSize;
+        this.batches = {};
+    }
 
-        const material = new PlaceHolderMaterial({
-            map: getPlaceholderTexture(),
-            ratio: size[0] / size[1],
+    async preload(opts) {
+        //
+        this.parent = opts.parent;
+
+        this.quadGeo = (await Plugins.GENERATIVE.QuadFactory.get()).geometry;
+    }
+
+    getKey(data: any) {
+        //
+        let key = KEY_PROPS.map((prop) => data[prop]).join("");
+
+        return key;
+    }
+
+    getBatch(data: any) {
+        //
+        const key = this.getKey(data);
+
+        let batch = this.batches[key];
+
+        if (batch == null) {
+            //
+            batch = new GrassBatch({
+                parent: this.parent,
+                data,
+                quadGeometry: this.quadGeo,
+            });
+
+            this.batches[key] = batch;
+        }
+
+        return {
+            key,
+            batch,
+        };
+    }
+
+    get(data: any) {
+        //
+        const { key, batch } = this.getBatch(data);
+
+        const wrapper = batch.add(data);
+
+        const grass = new GrassInstance();
+
+        grass._setOpts({
+            key,
+            batch,
+            data,
+            wrapper,
         });
 
-        super(new BoxGeometry(size[0], size[1], size[2]), material, {
-            visibleOnMirror: false,
-            occlusionMaterial: basicblack,
-        });
-
-        this.name = "Placeholder";
-
-        this.placeholderId = opts.id;
+        return grass;
     }
 
-    setSelected(selected: boolean) {
+    update(grass: GrassInstance, data) {
         //
-        (this.material as PlaceHolderMaterial).uniforms.selected.value =
-            selected ? 1 : 0;
+        const key = this.getKey(data);
+
+        if (key === grass.key) {
+            console.log("GrassFactory.update: key is the same");
+            return;
+        }
+
+        if (grass.batch.mesh.instances.length > 1) {
+            // change batch
+            console.log("GrassFactory.update: will change batch");
+            const { batch } = this.getBatch(data);
+
+            grass.batch.remove(grass.wrapper);
+
+            const wrapper = batch.add(data);
+
+            grass._setOpts({
+                key,
+                batch,
+                data,
+                wrapper,
+            });
+
+            grass.key = key;
+            //
+        } else {
+            // for perf just update the wrapper
+            console.log("GrassFactory.update: 1 inst, will just update");
+
+            delete this.batches[grass.key];
+
+            grass.key = key;
+
+            grass.batch.update(data);
+
+            this.batches[key] = grass.batch;
+        }
     }
 }
 
-export default new PlaceholderFactory();
+export class GrassInstance {
+    //
+    key: string;
+    batch: GrassBatch;
+    data: any;
+    wrapper: InstancedMeshWrapper;
+
+    component: Component3D;
+
+    setComponent(component: Component3D) {
+        //
+        this.component = component;
+        this.wrapper?.attachTo(component);
+    }
+
+    _setOpts(opts: {
+        key: string;
+        batch: GrassBatch;
+        data: any;
+        wrapper: InstancedMeshWrapper;
+    }) {
+        //
+        this.key = opts.key;
+        this.batch = opts.batch;
+        this.data = opts.data;
+        this.wrapper = opts.wrapper;
+
+        this.wrapper.attachTo(this.component);
+    }
+
+    buildCollisionMesh() {
+        //
+        return this.wrapper?.buildCollisionMesh();
+    }
+
+    updateFromSource() {
+        //
+        return this.wrapper.updateFromSource();
+    }
+
+    destroy() {
+        //
+        this.batch.remove(this.wrapper);
+    }
+}
+
+export default new GrassFactory();
