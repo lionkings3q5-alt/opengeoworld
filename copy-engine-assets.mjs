@@ -1,33 +1,30 @@
-// Copies the built-in files of the engine that this world uses from packages/engine/assets to
-// public/engine-assets, so the site serves them itself (no CDN). Runs before every dev and build;
-// the copy is not kept in git. The engine has more (avatars, props, skies, icons of its studio):
-// add a path here when the world starts to use one.
-import { cpSync, existsSync, rmSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+// Puts the engine's stock files (packages/engine/assets) in the public folder of the project it is run
+// in, so that the site serves them itself at /engine-assets. Every example runs it before dev and build:
+//   node node_modules/@reliefjs/engine/scripts/copy-engine-assets.mjs [public folder]
+// The copy is not kept in git. Files that are already there with the same content are left alone.
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const FROM = fileURLToPath(new URL('../../../packages/engine/assets/', import.meta.url));
-const TO = fileURLToPath(new URL('../public/engine-assets/', import.meta.url));
+const from = fileURLToPath(new URL("../assets/", import.meta.url));
+const to = join(resolve(process.argv[2] ?? "public"), "engine-assets");
+let copied = 0;
 
-const USED = [
-  'LICENSES.md', 'LICENSE-APACHE.txt',
-  'js', // Draco and Basis decoders
-  'detect-gpu', // table of graphics cards
-  'jsons/anims.json', // default animations
-  'vrms/far.vrm', // avatar seen from far away
-  'images/avatar-pic.png',
-  'fonts/droid-sans-bold',
-  'textures/noise-diffuse.jpg', 'textures/noise-lighting.jpg',
-  'textures/stars.jpg', 'textures/tunnel-normal.jpg', // the intro
-  'terrain/grid.jpg', 'terrain/grass.jpg',
-  'envmap/studio.hdr',
-];
-
-rmSync(TO, { recursive: true, force: true });
-for (const path of USED) {
-  if (!existsSync(FROM + path)) throw new Error(`packages/engine/assets/${path} is gone: update the list in copy-engine-assets.mjs`);
-  cpSync(FROM + path, TO + path, { recursive: true });
+function same(a, b) {
+  if (!existsSync(b)) return false;
+  const x = statSync(a), y = statSync(b);
+  return x.size === y.size && (y.mtimeMs >= x.mtimeMs || readFileSync(a).equals(readFileSync(b)));
 }
-// The engine loads its default avatar at every start: here that is ours (gen-avatar.mjs), and
-// data/scene.base.json names no avatar of its own, so only one is downloaded.
-cpSync(fileURLToPath(new URL('../public/assets/avatar/human.vrm', import.meta.url)), TO + 'vrms/courier.vrm');
-console.log(`engine assets: ${USED.length} entries copied`);
+function copy(src, dst) {
+  mkdirSync(dst, { recursive: true });
+  const names = readdirSync(src, { withFileTypes: true });
+  // files that are no longer part of the engine
+  for (const old of readdirSync(dst)) if (!names.some((n) => n.name === old)) rmSync(join(dst, old), { recursive: true });
+  for (const n of names) {
+    const a = join(src, n.name), b = join(dst, n.name);
+    if (n.isDirectory()) copy(a, b);
+    else if (!same(a, b)) { copyFileSync(a, b); copied++; }
+  }
+}
+copy(from, to);
+console.log(copied ? `engine assets: ${copied} files copied to ${to}` : "engine assets: up to date");
