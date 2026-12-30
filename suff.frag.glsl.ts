@@ -1,23 +1,12 @@
 export default `
-#ifdef USE_MAP
+#ifdef SHRINK
 
-    if(nShiftPower > 0.0){
+    #ifndef SHADOW 
 
-        gl_FragColor = vec4(rgbShift(vUv, map), 1.0);
+        #ifdef INSTANCE 
 
-    }
-#endif
+             gl_FragColor.rgb = mix( vec3(1.0, 0.0, 0.0), gl_FragColor.rgb, vShrinkAmount);
 
-gl_FragColor.rgb 	   *= scan(vUv);
-
-#ifndef MIRROR 
-
-    #ifndef NO_GRID
-
-        gl_FragColor.rgb 		*= grid(vUv * texture_ratio);
-
+        #endif
     #endif
-
-#endif
-
-`;
+#endif`;

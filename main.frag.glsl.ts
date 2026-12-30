@@ -1,20 +1,13 @@
 export default `
-#define level 0.016
+#ifdef FADE
 
-float dist = -localmvPosition.z;
+    #define level 0.048
 
-vec3 fades = vec3( 1.0 ) - fade( vec3(level), -localmvPosition.xyz, smoothstep(1.5, 2.0, dist) );
+    float dist = -FADEvEye.z;
 
-if ( min(fades.x * fades.y * fades.z, opacity * vOpacity) < 0.01) discard;
+    vec3 fades = vec3( 1.0 ) - fade( vec3(level), -FADEvEye.xyz, smoothstep(1.25, 2.5, dist) );
 
-#ifdef BASIC_LIGHTING
+    if ( min(fades.x * fades.y * fades.z, opacity) < 0.01) discard;
 
-    vec3 direction = vec3(0.5,0.5,0.5);
 
-    vec3 diffuse = diffuse * max(
-        dot(finalNormal, direction)
-        , 0.5);
-        
-#endif
-
-`;
+#endif`;

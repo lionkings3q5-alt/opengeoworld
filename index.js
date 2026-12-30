@@ -1,65 +1,64 @@
+import preFrag from './shaders/pre.frag.glsl.ts'
+import suffFrag from './shaders/suff.frag.glsl.ts'
 
-import DissolvePlugin           from './visuals/dissolve'
-import RainbowPlugin            from './visuals/rainbow'
-import RotateAndDissolvePlugin  from './visuals/rotateanddissolve'
-import InstanceOpacityPlugin    from './visuals/instanceopacity'
-import ShrinkPlugin             from './visuals/shrink'
-import DamagePlugin             from './visuals/damage'
-import GrassPlugin              from './visuals/grass'
+import preVert from './shaders/pre.vert.glsl.ts'
+import mainVert from './shaders/main.vert.glsl.ts'
+import suffVert from './shaders/suff.vert.glsl.ts'
 
-import BalancerPhysics          from './physics/balancer'
+import Shared from '../../../../utils/globals/shared'
 
-import ScreenMaterial           from './materials/screen'
+export default class ShrinkPlugin {
 
-import BladeFactory             from './generative/blades'  
-import QuadFactory              from './generative/quads'  
+    static get name(){
 
-import OctreeSorter             from './sorters/octree/'
-
-export const Plugins = {
-
-    VISUALS :{
-        DissolvePlugin,
-        RainbowPlugin,
-        RotateAndDissolvePlugin,
-        ShrinkPlugin,
-        DamagePlugin,
-        GrassPlugin,
-        InstanceOpacityPlugin
-    },
-
-    PHYSICS : {
-        BalancerPhysics
-    },
-
-    MATERIALS: {
-
-        ScreenMaterial
-    },
-
-    GENERATIVE : {
-
-        BladeFactory,
-        QuadFactory
-    },
-
-    SORTERS : {
-
-        OctreeSorter
+        return 'ShrinkPlugin'
     }
-};
 
-export const getPluginFromName =( name )=>{
+    constructor(){
 
-    let plugin = null
+        this.name = 'ShrinkPlugin'
 
-    for( let key in Plugins ){
+        this.uniforms = {
+            
+            shrinkSpeed: {
 
-        if( Plugins[key][name] != null ){
+                value: 4
+            },
+            
+            shrinkTimer : Shared.timer,
 
-            plugin = Plugins[key][name]
+            shrinkAmount: {
+
+                value: 0.5
+            }
+        }
+
+        this.attributes = {
+
+            shrinkAmount: {
+
+                name: "shrinkAmount",
+                array: [],
+                length: 1,
+                defaultValue: 1
+            }
+        }
+
+        this.vertexShaderHooks = {
+
+            prefix : preVert,
+            suffix : suffVert
+        }
+
+        this.fragmentShaderHooks = {
+
+            prefix : preFrag,
+            suffix : suffFrag
+        } 
+
+        this.defines = {
+
+            USE_NORMAL : ''
         }
     }
-
-    return plugin
 }
