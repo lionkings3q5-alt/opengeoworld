@@ -1,116 +1,372 @@
-import { Vector3 } from "three";
+import {
 
-export default class UserNameWrapper {
-    constructor(atlas, name) {
-        this.atlas = atlas;
+    Object3D,
 
-        this._name = null;
+    Vector3,
 
-        this._paused = 0;
+    Sphere
 
-        this._opacity = 1;
+} from 'three'
 
-        // this._speaking = 0
+import InstancedTextData from '../bmfont/instanced'
 
-        this.position = new Vector3(1000, 1000, 1000);
+import { getFrame } from '../../utils/frame-counter'
 
-        this.visible = true;
 
-        this.loading = false;
 
-        this.distance = 1000000;
+export default class FontMeshWrapper {
 
-        this._name = name;
-    }
+    constructor( mesh, args ){
 
-    reset() {
-        this.position = this._position;
+        // super()
 
-        this.atlas = this._atlas;
+        this.sphere = new Sphere()
 
-        this.opacity = this._opacity;
+        this.args = args
 
-        this.paused = this._paused;
+        this.mesh = mesh
 
-        this.visible = this._visible;
-    }
+        this.name = 'instance_font_wrapper'
 
-    set position(val) {
-        this._position = val;
-    }
+        this.wrappers = []
 
-    get position() {
-        return this._position;
-    }
+        this._opacity = 1
 
-    set atlas(val) {
-        if (val == null) {
-            return;
+        this._position = new Vector3()
+
+        this._visible = true
+
+        this._scale = 1
+
+        this._size = {
+            center: new Vector3(),
+            x: {
+                min: 0,
+                max: 0
+            },
+            y: {
+                min: 0,
+                max: 0
+            
+            }
         }
+        
+        this.frame = getFrame() 
 
-        this._atlas = val;
+        this.frustumTested = false
+
+        // debugger;
+
+        this.update( args )
+
     }
 
-    set paused(val) {
-        this._paused = val == false ? 0 : 1;
-    }
 
-    get paused() {
-        return this._paused;
-    }
+    update( args ){
 
-    set opacity(val) {
-        this._opacity = val;
-    }
+        if( typeof args === 'string') {
 
-    get opacity() {
-        return this._opacity;
-    }
-
-    get atlas() {
-        return this._atlas;
-    }
-
-    get url() {
-        return this.img.src;
-    }
-
-    set visible(val) {
-
-        if(this._name == '' || this._name == null ){
-
-            this._visible = false;
+            args = Object.assign({}, this.args, { text: args })
         }
         else {
 
-            this._visible = val;
+            args = Object.assign({}, this.args)
         }
-        
+
+        if(args.text == null ) {
+
+            return;
+        }
+
+
+        let textData = new InstancedTextData( args )
+    
+
+        this.data = textData
+
+        this.dispose()
+
+        let i = 0
+
+        let size = {
+
+            w: 0,
+            h: 0
+        }
+
+        let minX = Infinity;
+        let maxX = -Infinity;
+        let minY = Infinity;
+        let maxY = -Infinity;
+
+        // debugger;
+
+        while(i < this.data.sizes.length ) {
+
+
+            const sizes = this.data.sizes[i]
+
+            const uvs = this.data.uvs[i]
+
+            const wrapper =  this.mesh.add({customFrustumTest: this.customFrustumTest.bind(this)})
+          
+            wrapper.font_uv     = uvs
+            wrapper.char_offset = [sizes.offset.x, sizes.offset.y, 0]
+            wrapper.char_scale  = [sizes.size.x, sizes.size.y, 0]
+            wrapper.color       = args.color
+            wrapper.scale       = args.scale
+            
+            this.wrappers.push( wrapper )
+
+            minX = Math.min(minX, sizes.offset.x - sizes.size.x);
+            maxX = Math.max(maxX, sizes.offset.x + sizes.size.x);
+            minY = Math.min(minY, sizes.offset.y - sizes.size.y);
+            maxY = Math.max(maxY, sizes.offset.y + sizes.size.y)
+
+           
+            i++
+        }
+
+        const center = new Vector3( (minX + maxX) / 2, (minY + maxY) / 2, 0 )
+
+      
+        this.size = {
+
+            center: center,
+
+            x: {
+                min: minX,
+                max: maxX
+            },
+            y: {
+                min: minY,
+                max: maxY
+            },
+            width: maxX - minX,
+            height: maxY - minY
+        }
+
+       
     }
 
-    get visible() {
-        return this._visible;
+    customFrustumTest( frustum ){
+
+        if( this.frame != getFrame() ){
+            
+            try {
+
+                if( this.source ){
+
+                    this.sphere.radius = Math.max( this.size.width, this.size.height ) * ( Math.max(this.source.scale.x, this.source.scale.y, this.source.scale.z))
+                
+                    this.sphere.center.copy( this.source.position )
+
+
+                }
+
+                else {
+
+                    this.sphere.radius = Math.max(this.size.width, this.size.height)
+
+                    this.sphere.center.copy( this.position )
+
+                }
+                
+                this.frustumTested = frustum.intersectsSphere( this.sphere )
+
+                this.frame = getFrame() 
+            }
+            
+            catch(e){
+
+
+                console.log( this.source)
+
+                debugger;
+            }
+        }
+       
+        return this.frustumTested
     }
 
-    remove() {}
+    updateStyle(opts = {}) {
+        // if (opts.color && !this.arrayIsEqual(this.color, opts.color)) {
+        //     this.color = opts.color;
+        // }
 
-    dispose() {
-        if (this.mesh && this.mesh.parent) {
-            this.mesh.parent.remove(this.mesh);
+        // if (opts.scale && this.geometry._opt.scale != opts.scale) {
+        //     this.geometry._opt.scale = opts.scale;
+
+        //     // this.originalScale 	  = opts.scale
+
+        //     this.options.scale = opts.scale;
+
+        //     this.options.invScale =
+        //         1 / (this.options.scale * GLOBAL_TEXT_SCALE);
+        // }
+
+        // if (opts.width && this.geometry.layout.width != opts.width) {
+        //     this.options.width = opts.width;
+
+        //     this.geometry._opt.width = opts.width;
+        // }
+
+        // if (opts.align && this.geometry._opt.align != opts.align) {
+        //     this.options.align = opts.align;
+
+        //     this.geometry._opt.align = opts.align;
+        // }
+
+        // if (
+        //     opts.lineHeight &&
+        //     this.geometry._opt.lineHeight != opts.lineHeight
+        // ) {
+        //     this.options.lineHeight = opts.lineHeight;
+
+        //     this.geometry._opt.lineHeight = opts.lineHeight;
+        // }
+
+        // this.update(this.text);
+    }
+
+    set position( val ){
+
+        this._position.copy( val )
+
+        let i = 0
+
+        while(i < this.wrappers.length ) {
+
+            this.wrappers[i].position = val
+
+            i++
+        }
+    }
+
+    get position(){
+
+        return this._position
+    }
+
+    attachTo(source) {
+
+        this.source = source
+
+        let i = 0
+
+        while(i < this.wrappers.length ) {
+
+            this.wrappers[i].attachTo( source )
+
+            i++
+        }
+    }
+
+    set opacity( val ){
+
+        this._opacity = val
+
+        let i = 0
+
+        while(i < this.wrappers.length){
+                
+            this.wrappers[i].opacity = val
+
+            i++
         }
 
-        if (this.geometry != null) {
-            this.geometry.dispose();
+    }
 
-            this.geometry = null;
+    get opacity(){
+
+        return this._opacity
+    }
+
+    set alpha( val ){
+
+       this.opacity = val
+
+    }
+
+    get alpha(){
+
+        return this.opacity
+    }
+
+    set scale( val ){
+
+        this._scale = val
+
+        let i = 0
+
+        while(i < this.wrappers.length){
+
+            this.wrappers[i].scale = val
+
+            i++
         }
 
-        if (this.mesh && this.mesh.material != null) {
-            this.mesh.material.dispose();
+    }
 
-            this.mesh.material = null;
+    get scale(){
 
-            this.mesh = null;
+        return this._scale
+    }
+
+    set color( val ){
+
+        let i = 0
+
+        while(i < this.wrappers.length){
+                
+            this.wrappers[i].color.r = val[0]
+            this.wrappers[i].color.g = val[1]
+            this.wrappers[i].color.b = val[2]
+
+            i++
         }
+    }
+
+    set visible( val ){
+
+        this._visible = val 
+
+        let i = 0
+
+        while(i < this.wrappers.length ) {
+
+            this.wrappers[i].visible = val
+
+            i++
+        }
+    }
+
+    get visible(){
+
+        return this._visible
+    }
+
+    dispose(){
+            
+        let i = 0
+
+        while(i < this.wrappers.length ) {
+
+            this.mesh.remove(this.wrappers[i])
+
+            i++
+        }
+
+        this.wrappers = []
+    }
+
+    get size(){
+            
+        return this._size
+    }
+
+    set size( val ){
+
+        this._size = val
     }
 }

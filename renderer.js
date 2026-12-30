@@ -1,213 +1,159 @@
 // @ts-check
 
+import { PerspectiveCamera, Scene, Vector2 } from "three";
+
+import Camera from "../../camera";
+
+import { EngineEvents } from "../engine-events";
+import emitter from "../engine-emitter";
+
 import {
-    WebGLRenderer,
-    PCFSoftShadowMap,
-    SRGBColorSpace,
-    WebGLShadowMap,
-    BasicShadowMap,
-    Camera,
-    Scene,
-    BufferGeometry,
-    Material,
-    Object3D,
-} from "three";
+    CANVAS,
+    CSS_FACTOR,
+    VIEW,
+    REAL_VIEW,
+    SET_CSS_CANVAS,
+} from "../constants";
 
-import { DPI, DEBUG, CANVAS } from "./constants";
+import { CSS3DRenderer, CSS3DObject } from "./css-3d-renderer";
 
+class CSS3D {
+    constructor() {
+        this.renderer = new CSS3DRenderer();
 
-////////////////////////////////////////////////////////////
-// Custom renderer code
-////////////////////////////////////////////////////////////
+        this.renderer.domElement.id = "CSS";
 
-/*
-# Fix: https://github.com/mrdoob/three.js/issues/30156 (still not fixed for WebGLRenderer)
+        this.renderer.domElement.style.position = "absolute";
 
-## Issue: Three.js Shadow Rendering Ignores shadow.camera.layers
+        this.renderer.domElement.style.width = "100%";
 
-The lighting wrapper tries to filter objects by setting `shadow.camera.layers`:
-```javascript
-this.directionalLight.shadow.camera.layers.enableAll();
-this.directionalLight.shadow.camera.layers.disable(CAMERA_LAYERS.DYNAMIC);
-```
+        this.renderer.domElement.style.height = "100%";
 
-However, Three.js WebGLShadowMap.js uses the MAIN camera's layers in renderObject, not the shadow camera's:
+        this.renderer.domElement.style.top = "0";
 
-```javascript
-const visible = object.layers.test( camera.layers ); // camera = main camera, NOT shadowCamera
-```
+        // this.renderer.domElement.style.pointerEvents = "none";
 
-Since the main camera has `layers.enableAll()`, ALL objects (including DYNAMIC layer avatars) are rendered to ALL shadow maps. 
-The `shadow.camera.layers` configuration has no effect.
+        this.renderer.domElement.style.backgroundColor = "black";
 
-Only Hack I found without forking Three.js is to monkey patch the renderBufferDirect method to retest layers against the shadow camera's layers.
-Then bailout if object layers do not match shadow camera layers.
-*/
+        this.renderer.domElement.style.zIndex = "0";
 
-function monkeyPatchRenderer() {
-    const originalRenderBufferDirect = renderer.renderBufferDirect;
+        this.scene = new Scene();
 
+        this.camera = null;
 
-    /**
-     * @param {Camera} camera
-     * @param {Scene} scene
-     * @param {BufferGeometry} geometry
-     * @param {Material} material
-     * @param {Object3D} object
-     * @param {any} group
-     */
-    function _fixedRenderBufferDirect( camera, scene, geometry, material, object, group )  {
-        // test camera layer
-        if(camera.userData._IS_SHADOW_CAMERA && !object.layers.test( camera.layers )) {
-            return;
-        }
-        originalRenderBufferDirect.call(this, camera, scene, geometry, material, object, group);
+        this.cssFactor = CSS_FACTOR;
     }
 
-    renderer.renderBufferDirect = _fixedRenderBufferDirect;
+    updateCSSCameraNearFar(camera) {
+        this.camera.far = camera.far * this.cssFactor;
+        // this.camera.far = camera.far
 
-    /*
-    The fix above only rejects objects at the very end: WebGLShadowMap still
-    frustum-tests, updates (geometry + skeleton), picks a depth material and
-    sets up every shadow-casting mesh for every shadow light it renders. With
-    the real-time (avatar-only, DYNAMIC layer) light updating every frame that
-    was ~2,400 rejected meshes / ~5 ms CPU per frame in the large test world.
+        this.camera.near = camera.near * this.cssFactor;
+        // this.camera.near = camera.near
 
-    WebGLShadowMap culls with the MAIN camera's layers, so for the duration of
-    the shadow pass narrow those to the union of the layers of the shadow
-    cameras that actually render this frame. When the static light needs an
-    update its (all-but-DYNAMIC) layers are in the union and nothing changes.
-    */
-    const shadowMap = renderer.shadowMap;
-    const originalShadowRender = shadowMap.render;
-
-    shadowMap.render = function (lights, scene, camera) {
-        if (shadowMap.enabled === false) return;
-        if (shadowMap.autoUpdate === false && shadowMap.needsUpdate === false) return;
-
-        let mask = 0;
-        for (let i = 0; i < lights.length; i++) {
-            const shadow = lights[i].shadow;
-            if (shadow === undefined) continue;
-            if (shadow.autoUpdate === false && shadow.needsUpdate === false) continue;
-            mask |= shadow.camera.layers.mask;
-        }
-
-        const previousMask = camera.layers.mask;
-        camera.layers.mask = previousMask & mask;
-
-        try {
-            originalShadowRender.call(this, lights, scene, camera);
-        } finally {
-            camera.layers.mask = previousMask;
-        }
-    };
-    // @ts-ignore keep the stock pass reachable (A/B checks)
-    shadowMap.render.original = originalShadowRender;
-}
-
-////////////////////////////////////////////////////////////
-// End of custom renderer code
-////////////////////////////////////////////////////////////
-
-/**
- * @type {WebGLRenderer}
- */
-let renderer = null;
-
-if (CANVAS != null) {
-    renderer = new WebGLRenderer({
-        canvas: CANVAS,
-
-        antialias: true,
-
-        alpha: false,
-
-        stencil: false,
-
-        powerPreference: "high-performance",
-    });
-
-    monkeyPatchRenderer();
-
-    // We'll manage clearing manually because of the portals
-
-    // custom flag
-
-    // @ts-ignore
-    renderer.renderRealTimeShadow = false;
-
-    renderer.autoClear = false;
-
-    renderer.setPixelRatio(DPI);
-
-    renderer.outputColorSpace = SRGBColorSpace;
-
-    renderer.info.autoReset = false;
-
-    renderer.setClearColor(0x000000, 1);
-
-    renderer.debug.checkShaderErrors =
-        process.env.NODE_ENV == "development" || DEBUG;
-
-    renderer.shadowMap.type = PCFSoftShadowMap;
-
-    renderer.shadowMap.autoUpdate = false;
-
-    renderer.localClippingEnabled = false;
-
-    renderer.setTransparentSort((a, b) => {
-        if (a.object._closestDistance != null) {
-            a.z = a.object._closestDistance;
-        }
-
-        if (b.object._closestDistance != null) {
-            b.z = b.object._closestDistance;
-        }
-
-        if (a.groupOrder !== b.groupOrder) {
-            return a.groupOrder - b.groupOrder;
-        }
-        if (a.renderOrder !== b.renderOrder) {
-            return a.renderOrder - b.renderOrder;
-        }
-
-        return a.z !== b.z ? b.z - a.z : a.id - b.id;
-    });
-
-    renderer.setOpaqueSort((a, b) => {
-        var aZ = a.z;
-
-        var bZ = b.z;
-
-        if (a.object._closestDistance != null) {
-            aZ = a.object._closestDistance;
-        }
-
-        if (b.object._closestDistance != null) {
-            bZ = b.object._closestDistance;
-        }
-
-        if (a.groupOrder !== b.groupOrder) {
-            return a.groupOrder - b.groupOrder;
-        } else if (a.renderOrder !== b.renderOrder) {
-            return a.renderOrder - b.renderOrder;
-        } else if (a.material.id !== b.material.id) {
-            return a.material.id - b.material.id;
-        } else if (aZ !== bZ) {
-            return aZ - bZ;
-        } else {
-            return a.id - b.id;
-        }
-    });
-
-    if (DEBUG) {
-        // @ts-ignore
-
-        globalThis.renderer = renderer;
+        this.camera.updateProjectionMatrix();
     }
 
-    globalThis.renderer = renderer;
+    update(scene, camera, roomParams) {
+        if (!this.active) return;
+
+        if (this.scene.children.length > 0) {
+            if (this.camera == null) {
+                this.camera = camera.clone();
+
+                this.resize();
+
+                this.updateCSSCameraNearFar(camera);
+            }
+
+            if (CSS_FACTOR !== this.cssFactor) {
+                this.cssFactor = CSS_FACTOR;
+
+                this.updateCSSCameraNearFar(camera);
+            }
+
+            this.camera.position
+                .copy(Camera.current.position)
+                .multiplyScalar(this.cssFactor);
+
+            this.camera.quaternion.copy(Camera.current.quaternion);
+
+            this.scene.fog = scene.fog;
+
+            this.renderer.render(this.scene, this.camera, this.cssFactor);
+        }
+    }
+
+    set active(val) {
+        // Also retry while the layer is not in the page yet: the first frames can run before the game canvas is mounted,
+        // and the layer then never joined the page (iframe / YouTube components stayed invisible, Party TV 2026-12-22).
+        if (val === this._active && (!val || this.renderer.domElement.parentElement || !CANVAS.parentElement)) return;
+
+        this._active = val;
+
+        if (CANVAS.parentElement) {
+            if (val) {
+                SET_CSS_CANVAS(this.renderer.domElement);
+
+                CANVAS.parentElement.insertBefore(
+                    this.renderer.domElement,
+                    CANVAS
+                );
+
+                this.addEvents();
+
+                this.resize();
+            } else if (this.renderer.domElement.parentElement) {
+                SET_CSS_CANVAS(null);
+
+                this.renderer.domElement.parentElement.removeChild(
+                    this.renderer.domElement
+                );
+
+                this.removeEvents();
+            }
+        }
+    }
+
+    get active() {
+        return this._active;
+    }
+
+    resize() {
+        this.renderer.setSize(REAL_VIEW.w, REAL_VIEW.h, false);
+
+        if (this.camera) {
+            this.camera.aspect = REAL_VIEW.w / REAL_VIEW.h;
+
+            this.camera.updateProjectionMatrix();
+        }
+    }
+
+    addEvents() {
+        if (this.resizeEvent == null) {
+            this.resizeEvent = this.resize.bind(this);
+
+            emitter.on(EngineEvents.RESIZE, this.resizeEvent);
+
+            this.resize();
+        }
+    }
+
+    removeEvents() {
+        if (this.resizeEvent) {
+            emitter.off(EngineEvents.RESIZE, this.resizeEvent);
+
+            this.resizeEvent = null;
+        }
+    }
+
+    add(el) {
+        this.scene.add(el);
+    }
+
+    remove(el) {
+        this.scene.remove(el);
+    }
 }
 
-export default renderer;
+export default new CSS3D();

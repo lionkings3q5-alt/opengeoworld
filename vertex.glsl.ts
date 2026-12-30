@@ -1,51 +1,109 @@
 export default `
-attribute vec3 offset;
+attribute   vec3 icolor;
 
-attribute vec4 atlas;
+attribute   vec3 offset;
 
-varying vec2 vUv;
+attribute   vec3 scale;
 
-varying vec3 vNormal;
+attribute   vec4 rotation;
+
+attribute   float aOpacity;
+
+varying     vec2 vUv;
+
+varying     vec3 vNormal;
+
+varying     vec3 vEye;
+
+varying     float vOpacity;
+
+#include <fog_pars_vertex>
+
+#define INSTANCE
 
 
-attribute float paused;
 
-varying float vPaused;
+vec3 applyQuat( vec4 q, vec3 v ){
 
-varying vec3 direction;
+    return v + 2.0 * cross( q.xyz, cross( q.xyz, v ) + q.w * v );
+}
+ 
 
-attribute float opacity;
+mat3 rotateY(float rad) {
+    float c = cos(rad);
+    float s = sin(rad);
+    return mat3(
+        c, 0.0, -s,
+        0.0, 1.0, 0.0,
+        s, 0.0, c
+    );
+}
 
-varying float vOpacity;
+vec3 getPosition(){
 
-varying float close;
+    #ifndef INSTANCE
 
+       return position;
 
-vec3 billboard(vec3 v, mat4 view, vec3 center, float size, vec3 off) {
+    #endif
 
-    
-    vec3 lookat = cameraPosition + (vec3(view[0][2], view[1][2], view[2][2])) * 1500.0;
+    vec4 quat = rotation;
 
-    vec3 look = normalize(lookat - center);
-    // vec3 look = normalize(cameraPosition - center);
-    vec3 cameraUp = vec3(view[0][1], view[1][1], view[2][1]);
-    vec3 billboardRight = cross(cameraUp, look);
-    vec3 billboardUp = cross(look, billboardRight);
-    vec3 pos = off + billboardRight * v.x * size + billboardUp * v.y * size;
-    return pos;
+    vec3 pos = position;
+
+    #ifdef ROTATING
+
+        pos = rotateY(timer)  * pos;
+
+    #endif
+
+    return applyQuat ( quat, ( pos * scale )) + offset;
+
 }
 
 
-void main() {
+vec3 getNormal(){
 
-    vOpacity = opacity;
+    #ifndef INSTANCE
 
-    vUv = ( uv * atlas.xy) + atlas.zw;
+       return normal;
 
-    vec3 finalP = billboard( vec3(  position.xy, 0.0) , viewMatrix, offset.xyz , 0.75, offset.xyz);
+    #endif
 
-    close = smoothstep(2.0, 5.5, distance( cameraPosition.xyz , ( modelMatrix * vec4(finalP, 1.0) ).xyz  ));
+    vec4 quat = rotation;
 
-	gl_Position = projectionMatrix * modelViewMatrix * vec4( finalP , 1.0 );
+    vec3 pos = normal;
+
+    #ifdef ROTATING
+
+        pos = rotateY(timer)  * pos;
+
+    #endif
+
+    return applyQuat ( quat, ( pos * scale ));
+
 }
-`;
+
+
+void main(){
+
+    vOpacity = aOpacity;
+
+    vUv = uv;
+
+    vec3 normal = getNormal();
+
+    vNormal =  normalize(normalMatrix * normal);
+
+    vec3 transformed = getPosition();
+
+    vec4 mvPosition = modelViewMatrix * vec4( transformed, 1.0);
+
+    gl_Position = projectionMatrix * mvPosition;
+
+    vEye = mvPosition.xyz;
+
+    #include <worldpos_vertex>
+
+    #include <fog_vertex>
+}`;
