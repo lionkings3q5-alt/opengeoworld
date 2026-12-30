@@ -1,15 +1,28 @@
 {
-  "name": "@opengeoworld/web",
+  "name": "@opengeoworld/world",
   "version": "1.3.0",
   "private": true,
-  "description": "The 3-step app: place a point, build the place in 3D from open data, walk in it.",
-  "type": "module",
   "scripts": {
-    "dev": "node serve.mjs",
-    "start": "node serve.mjs"
+    "dev": "node scripts/copy-engine-assets.mjs && next dev --turbopack",
+    "build": "node scripts/copy-engine-assets.mjs && next build --turbopack",
+    "check": "tsc --noEmit"
   },
   "dependencies": {
-    "maplibre-gl": "4.7.1",
-    "three": "0.170.0"
+    "@dimforge/rapier3d": "0.11.2",
+    "@reliefjs/engine": "workspace:*",
+    "next": "16.1.6",
+    "react": "19.2.4",
+    "react-dom": "19.2.4",
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@types/three": "^0.170.0",
+    "sass": "^1.69.5",
+    "tailwindcss": "^4",
+    "typescript": "^5"
   }
 }
